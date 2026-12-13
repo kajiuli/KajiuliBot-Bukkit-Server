@@ -35,7 +35,9 @@ class CommandRouteTest {
         assertTrue(route(emptySet()).handover.isEmpty())
         assertEquals("/qqbind", route(emptySet()).path("qqbind"))
         assertEquals(setOf("qqbind"),route(setOf("qqbind")).handover)
-        assertEquals("/huhobot qqbind",route(setOf("qqbind")).path("qqbind"))
+        assertEquals("/huhobotagent qqbind",route(setOf("qqbind")).path("qqbind"))
+        // 短名 /kajiuli 没被占用时主入口就是 /kajiuli
+        assertEquals("/kajiuli",agent.spigot.commands.GameCommandRoutes.resolve({ it=="kajiuli" },"huhobotagent").path("kajiuli"))
         assertEquals("/huhobotagent qqbind",route(setOf("huhobot","qqbind")).path("qqbind"))
         assertEquals("/send",route(setOf("huhobot","qqbind")).path("send"))
     }

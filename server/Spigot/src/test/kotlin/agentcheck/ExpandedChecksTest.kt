@@ -74,16 +74,16 @@ class ExpandedChecksTest {
         assertTrue(renderer.performanceFractions(healthy)[1]<renderer.performanceFractions(critical)[1])
     }
     @Test fun githubIsAlwaysFirstAndOnlyKnownHostsReceiveFallbackRoutes() {
-        val release="https://github.com/HuHoBot/PenguinAgent/releases/download/v1.23.2/HuHoBot-Penguin-1.23.2.jar"
-        val raw="https://raw.githubusercontent.com/HuHoBot/PenguinAgent/master/MEU.json"
-        for(url in listOf(release,raw,"https://api.github.com/repos/HuHoBot/PenguinAgent/releases")){
+        val release="https://github.com/kajiuli/KajiuliBot-Bukkit-Server/releases/download/v1.23.2/KajiuliBot-1.23.2.jar"
+        val raw="https://raw.githubusercontent.com/kajiuli/KajiuliBot-Bukkit-Server/main/MEU.json"
+        for(url in listOf(release,raw,"https://api.github.com/repos/kajiuli/KajiuliBot-Bukkit-Server/releases")){
             val routes=FetchRoutes.candidates(url);assertEquals(url,routes.first());assertTrue(routes.size>1)
         }
-        assertTrue(FetchRoutes.candidates(raw).any { it.contains("cdn.jsdelivr.net/gh/HuHoBot/PenguinAgent@master/MEU.json") })
+        assertTrue(FetchRoutes.candidates(raw).any { it.contains("cdn.jsdelivr.net/gh/kajiuli/KajiuliBot-Bukkit-Server@main/MEU.json") })
         assertEquals(listOf("https://example.com/file"),FetchRoutes.candidates("https://example.com/file"))
         assertTrue(FetchRoutes.releaseAsset(release))
-        assertFalse(FetchRoutes.releaseAsset(release.replace("HuHoBot/PenguinAgent","attacker/fork")))
-        assertFalse(FetchRoutes.releaseAsset("https://github.com@evil.example/HuHoBot/PenguinAgent/releases/download/bad"))
+        assertFalse(FetchRoutes.releaseAsset(release.replace("kajiuli/KajiuliBot-Bukkit-Server","attacker/fork")))
+        assertFalse(FetchRoutes.releaseAsset("https://github.com@evil.example/kajiuli/KajiuliBot-Bukkit-Server/releases/download/bad"))
     }
     @Test fun rendererReloadConstructionDoesNotReprocessArtwork(){
         val before=OnlineListRenderer.assetPreparationCount()
