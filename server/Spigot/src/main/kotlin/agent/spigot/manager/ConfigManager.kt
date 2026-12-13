@@ -124,6 +124,14 @@ class ConfigManager(
     fun serverNotifyEnabled(): Boolean =
         plugin.config.getBoolean("server-notify.enabled", true)
 
+    fun serverNotifyStartEnabled(): Boolean =
+        serverNotifyEnabled() && plugin.config.getBoolean("server-notify.start.enabled", true)
+
+    fun serverNotifyStartMessage(): String = plugin.config.getString(
+        "server-notify.start.message",
+        "服务器已开启"
+    )!!
+
     fun serverNotifyShutdownEnabled(): Boolean =
         serverNotifyEnabled() && plugin.config.getBoolean("server-notify.shutdown.enabled", true)
 

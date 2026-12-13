@@ -29,6 +29,8 @@ chat-format:
   start-with: '#'
   # QQ Markdown 不支持颜色码；开启后转发前去掉 §/& 代码，避免群里出现原始标记。
   strip-colour-codes: true
+  # 跨服时在消息前加 [服名]，一个群里能分清玩家在哪个子服说话。
+  server-tag: true
 # 玩家加入、离开和死亡的群播报。
 player-events:
   # 「玩家事件通知 · 加入事件」设置；按此用途填写，未使用时保持默认值。
@@ -463,6 +465,12 @@ placeholder-api:
 server-notify:
   # 是否启用「server-notify」功能。
   enabled: true
+  # 「服务器状态通知 · 开服通知」设置；按此用途填写，未使用时保持默认值。
+  start:
+    # 是否启用「server-notify.start」功能。
+    enabled: true
+    # 发送的提示文字。
+    message: 服务器已开启
   # 「服务器状态通知 · 关服通知」设置；按此用途填写，未使用时保持默认值。
   shutdown:
     # 是否启用「server-notify.shutdown」功能。
@@ -567,6 +575,8 @@ admin:
   mode: both
   # QQ OpenID 列表。
   openids: []
+  # 名单里的身份绑定玩家后自动给 OP，撤出名单时收回。
+  sync-op: true
 # 禁止 AI 或自定义命令执行的服务器命令。
 command-blacklist: []
 # QQ 指令面板显示设置。

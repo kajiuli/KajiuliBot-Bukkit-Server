@@ -66,10 +66,16 @@ class ServerNotifyManager(
         val previousStopTime = previous?.getProperty(KEY_STOP_TIME)?.toLongOrNull() ?: 0L
 
         // 同一个 JVM 内重新 onEnable 属于插件重载，不能按「上一次运行」来判断。
-        if (previousJvmStart != null && previousJvmStart > 0 && previousJvmStart != currentJvmStart) {
+        val isReload = previousJvmStart != null && previousJvmStart > 0 && previousJvmStart == currentJvmStart
+        if (!isReload) {
             val now = System.currentTimeMillis()
             val restartWindowMs = config.serverNotifyRestartWindow() * 1000L
             when {
+                previous == null -> {
+                    // 第一次装插件/第一次记录状态：按普通开机处理
+                    notifyAfterStartup(config.serverNotifyStartEnabled(), config.serverNotifyStartMessage())
+                }
+
                 !previousClean -> {
                     plugin.log_info("检测到上次服务器未正常关闭，将在 QQ 就绪后发送意外关闭通知")
                     notifyAfterStartup(
@@ -83,6 +89,11 @@ class ServerNotifyManager(
                         config.serverNotifyRestartEnabled(),
                         config.serverNotifyRestartMessage()
                     )
+                }
+
+                else -> {
+                    // 正常关服后隔了很久才开：这是普通开机，不是重启
+                    notifyAfterStartup(config.serverNotifyStartEnabled(), config.serverNotifyStartMessage())
                 }
             }
         }
@@ -106,10 +117,17 @@ class ServerNotifyManager(
         if (realStop) {
             try {
                 val message = config.serverNotifyShutdownMessage()
-                if (config.serverNotifyShutdownEnabled() && message.isNotBlank() && QClient.isReady()) {
+                if (config.serverNotifyShutdownEnabled() && message.isNotBlank()) {
                     val text = formatMessage(message)
-                    plugin.getGroupOpenIdList().forEach { groupId ->
-                        QClient.sendMarkdownToGroup(groupId, text)
+                    // 子服模式本服没有 QQ 客户端，直接把文本交给代理端发到群里
+                    if (!relayToProxy(text)) {
+                        if (QClient.isReady()) {
+                            plugin.getGroupOpenIdList().forEach { groupId ->
+                                QClient.sendMarkdownToGroup(groupId, text)
+                            }
+                        } else {
+                            plugin.log_warning("发送关机通知失败：QQ 未就绪且跨服桥不可用")
+                        }
                     }
                 }
             } catch (error: Throwable) {
@@ -135,13 +153,31 @@ class ServerNotifyManager(
      */
     private fun notifyAfterStartup(enabled: Boolean, message: String) {
         if (!enabled || message.isBlank()) return
+        val text = formatMessage(message)
+
+        // 子服模式（挂在代理端后面）本服不登录 QQ，直接让代理端发，不用等鉴权。
+        if (config.redisBridgeEnabled()) {
+            val thread = Thread({
+                // 让 Redis 桥和代理端回调先就绪，避免开机瞬间的事件被丢掉
+                try {
+                    Thread.sleep(RELAY_DELAY_MS)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                if (!active) return@Thread
+                if (!relayToProxy(text)) plugin.log_warning("服务器状态通知转发失败：$text")
+            }, "Kajiuli-ServerNotify-Relay")
+            thread.isDaemon = true
+            startupNotifier = thread
+            thread.start()
+            return
+        }
+
         val groups = plugin.getGroupOpenIdList()
         if (groups.isEmpty()) {
             plugin.log_info("未配置 QQ 群，跳过服务器状态通知")
             return
         }
-
-        val text = formatMessage(message)
         val thread = Thread({
             var waited = 0
             while (active && !QClient.isReady()) {
@@ -223,6 +259,18 @@ class ServerNotifyManager(
         }.trim()
     }
 
+    /**
+     * 把通知文本交给代理端，由代理端的 QQ 客户端发到对应的群。
+     * 消息走 `notify|<服名>|<文本>`：竖线是字段分隔符，文本里的竖线替换成全角，换行编码成 \n。
+     */
+    private fun relayToProxy(text: String): Boolean {
+        if (!config.redisBridgeEnabled()) return false
+        val serverName = runCatching { plugin.getServerName() }.getOrDefault("")
+            .replace("|", "｜")
+        val payload = "$serverName|" + text.replace("|", "｜").replace("\r\n", "\n").replace("\n", "\\n")
+        return runCatching { RemoteCommandBridge.publishEvent("notify", payload) }.getOrDefault(false)
+    }
+
     private fun readState(): Properties? {
         val file = stateFile
         if (!file.isFile) return null
@@ -256,6 +304,9 @@ class ServerNotifyManager(
 
         /** 最多等待 60 秒让 QQ 完成鉴权。 */
         const val READY_MAX_ATTEMPTS = 30
+
+        /** 子服模式下，等 Redis 桥/代理端就绪再转发事件。 */
+        const val RELAY_DELAY_MS = 3000L
 
         /** 鉴权成功后发送失败时的重试次数。 */
         const val SEND_MAX_ATTEMPTS = 3
