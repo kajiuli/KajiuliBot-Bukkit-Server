@@ -33,7 +33,7 @@ jobs:
       - name: Upload log
         if: failure()
         run: |
-          [ -f build.log ] && tail -c 200000 build.log > ci-log.txt
+          tail -c 200000 build.log > ci-log.txt
           git config user.name "kajiuli"
           git config user.email "kajiuli@outlook.com"
           git checkout -B ci-log
@@ -47,5 +47,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           JAR=$(ls server/Spigot/build/libs/*.jar | head -1)
-          echo "jar=$JAR"
-          gh release create v0.1.7 "$JAR" --title "v0.1.7" --notes "KajiuliBot Bukkit（Spigot/Paper/Purpur/Leaf 等） 0.1.7" || gh release upload v0.1.7 "$JAR" --clobber
+          gh release create v0.1.7 "$JAR" --title "v0.1.7" --notes "KajiuliBot bukkit 0.1.7" || gh release upload v0.1.7 "$JAR" --clobber
