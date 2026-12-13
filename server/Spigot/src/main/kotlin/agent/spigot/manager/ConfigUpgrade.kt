@@ -70,6 +70,90 @@ object ConfigUpgrade {
 
     private fun indentAt(line: String): Int = line.takeWhile { it == ' ' }.length
 
+    /** Plain keys are written as-is (Chinese command names included); only special characters get quotes. */
+    private fun yamlKey(key: String): String {
+        val plain = key.matches(Regex("^[A-Za-z0-9_.\\-\\u4e00-\\u9fa5]+$"))
+        val reserved = key.lowercase() in setOf("true", "false", "null", "yes", "no", "on", "off", "~")
+        return if (plain && !reserved) key else com.alibaba.fastjson.JSON.toJSONString(key)
+    }
+
+    private fun blank(indent: Int): String = " ".repeat(indent.coerceAtLeast(0))
+
+    /** Write one key in block form; nested maps/lists are expanded as blocks too. Returns inserted line count. */
+    private fun insertBlock(rows: MutableList<String>, at: Int, indent: Int, key: String, value: Any?): Int {
+        when (value) {
+            is Map<*, *> -> {
+                if (value.isEmpty()) {
+                    rows.add(at, blank(indent) + yamlKey(key) + ": {}")
+                    return 1
+                }
+                rows.add(at, blank(indent) + yamlKey(key) + ":")
+                var cursor = at + 1
+                for ((childKey, childValue) in value) {
+                    cursor += insertBlock(rows, cursor, indent + 2, childKey.toString(), childValue)
+                }
+                return cursor - at
+            }
+            is Iterable<*> -> {
+                val items = value.toList()
+                if (items.isEmpty()) {
+                    rows.add(at, blank(indent) + yamlKey(key) + ": []")
+                    return 1
+                }
+                if (items.any { it is Map<*, *> || it is Iterable<*> }) {
+                    rows.add(at, blank(indent) + yamlKey(key) + ": " + com.alibaba.fastjson.JSON.toJSONString(value))
+                    return 1
+                }
+                rows.add(at, blank(indent) + yamlKey(key) + ":")
+                var cursor = at + 1
+                for (item in items) {
+                    rows.add(cursor, blank(indent + 2) + "- " + com.alibaba.fastjson.JSON.toJSONString(item))
+                    cursor++
+                }
+                return cursor - at
+            }
+            else -> {
+                rows.add(at, blank(indent) + yamlKey(key) + ": " + com.alibaba.fastjson.JSON.toJSONString(value))
+                return 1
+            }
+        }
+    }
+
+    /**
+     * Expand an inline segment (`key: {a: 1}` / `key: [a, b]`) into block form so child keys can be
+     * appended; throws when the value really cannot hold children.
+     */
+    private fun expandInline(text: String, path: String): String {
+        val doc = document(text)
+        val field = doc.fields[path] ?: return text
+        val rows = text.split('\n').toMutableList()
+        if (field.keyLine !in rows.indices) return text
+        val tail = rows[field.keyLine].substringAfter(':', "").trim()
+        val loaded = try {
+            Yaml().load<Any?>(tail)
+        } catch (_: Exception) {
+            null
+        }
+        if (loaded is Map<*, *> && loaded.isNotEmpty()) {
+            rows[field.keyLine] = blank(field.indent) + yamlKey(field.key) + ":"
+            var cursor = field.keyLine + 1
+            for ((childKey, childValue) in loaded) {
+                cursor += insertBlock(rows, cursor, field.indent + 2, childKey.toString(), childValue)
+            }
+            return rows.joinToString("\n")
+        }
+        if (loaded is List<*> && loaded.isNotEmpty()) {
+            rows[field.keyLine] = blank(field.indent) + yamlKey(field.key) + ":"
+            var cursor = field.keyLine + 1
+            for (item in loaded) {
+                rows.add(cursor, blank(field.indent + 2) + "- " + com.alibaba.fastjson.JSON.toJSONString(item))
+                cursor++
+            }
+            return rows.joinToString("\n")
+        }
+        throw IllegalArgumentException("请先将内联配置段改为多行 YAML 后再新增子项：$path")
+    }
+
     /**
      * All line-oriented parsing below assumes LF. Windows-authored config files are CRLF, and a
      * trailing \r makes whole-line anchors such as `^key: value$` miss, which silently produced a
@@ -299,29 +383,49 @@ object ConfigUpgrade {
                 text = text.substring(0, start) + json + suffix + text.substring(end)
             } else {
                 val parts = path.split('.')
-                var parentPath = parts.dropLast(1).joinToString(".")
-                while (parentPath.isNotEmpty() && parentPath !in doc.mappings) {
-                    require(parentPath !in doc.fields) { "配置父项不是映射：$parentPath" }
-                    parentPath = parentPath.substringBeforeLast('.', "")
+                var working = text
+                var current = doc
+                var parentPath: String
+                var remainder: List<String>
+                // Expand inline parents (`x: {…}` or a trailing comment) before appending child keys.
+                while (true) {
+                    parentPath = parts.dropLast(1).joinToString(".")
+                    while (parentPath.isNotEmpty() && parentPath !in current.mappings) {
+                        require(parentPath !in current.fields) { "配置父项不是映射：$parentPath" }
+                        parentPath = parentPath.substringBeforeLast('.', "")
+                    }
+                    val parentField = current.fields[parentPath]
+                    if (parentPath.isEmpty() || parentField == null) {
+                        remainder = parts
+                        break
+                    }
+                    val line = working.split('\n').getOrNull(parentField.keyLine).orEmpty()
+                    val tail = line.substringAfter(':', "").trim()
+                    if (tail.isEmpty() || tail.startsWith("#")) {
+                        remainder = parts.drop(parentPath.split('.').size)
+                        break
+                    }
+                    val expanded = expandInline(working, parentPath)
+                    if (expanded == working) {
+                        throw IllegalArgumentException("请先将内联配置段改为多行 YAML 后再新增子项：$parentPath")
+                    }
+                    working = expanded
+                    current = document(working)
                 }
-                val consumed = if (parentPath.isEmpty()) 0 else parentPath.split('.').size
-                val remainder = parts.drop(consumed)
-                var nested: Any? = value
-                for (key in remainder.drop(1).asReversed()) nested = linkedMapOf(key to nested)
-                val parent = doc.mappings.getValue(parentPath)
-                val rows = text.split('\n').toMutableList()
-                val parentField = doc.fields[parentPath]
-                require(parentPath.isEmpty() || rows[parentField!!.keyLine].substringAfter(':').trim().isEmpty()) {
-                    "请先将内联配置段改为多行 YAML 后再新增子项：$parentPath"
-                }
+                val parentField = current.fields[parentPath]
+                val rows = working.split('\n').toMutableList()
                 val indent = if (parentPath.isEmpty()) 0 else parentField!!.indent + 2
                 var at = if (parentPath.isEmpty()) rows.size else parentField!!.keyLine + 1
                 while (at < rows.size) {
                     if (rows[at].isNotBlank() && indentAt(rows[at]) < indent) break
                     at++
                 }
-                rows.add(at, " ".repeat(indent) + com.alibaba.fastjson.JSON.toJSONString(remainder.first()) + ": " +
-                    com.alibaba.fastjson.JSON.toJSONString(nested))
+                // No dangling blank line before the new key, so keys never get split by an empty line.
+                val floor = if (parentPath.isEmpty()) 0 else parentField!!.keyLine + 1
+                while (at > floor && rows[at - 1].isBlank()) at--
+                var nested: Any? = value
+                for (key in remainder.drop(1).asReversed()) nested = linkedMapOf(key to nested)
+                insertBlock(rows, at, indent, remainder.first(), nested)
                 text = rows.joinToString("\n")
             }
             document(text)
