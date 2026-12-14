@@ -122,7 +122,7 @@ class ServerNotifyManager(
                     // 子服模式本服没有 QQ 客户端，直接把文本交给代理端发到群里
                     if (!relayToProxy(text)) {
                         if (QClient.isReady()) {
-                            plugin.getGroupOpenIdList().forEach { groupId ->
+                            plugin.getPushGroupOpenIds().forEach { groupId ->
                                 QClient.sendMarkdownToGroup(groupId, text)
                             }
                         } else {
@@ -173,7 +173,7 @@ class ServerNotifyManager(
             return
         }
 
-        val groups = plugin.getGroupOpenIdList()
+        val groups = plugin.getPushGroupOpenIds()
         if (groups.isEmpty()) {
             plugin.log_info("未配置 QQ 群，跳过服务器状态通知")
             return
