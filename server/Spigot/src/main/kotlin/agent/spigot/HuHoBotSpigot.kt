@@ -146,6 +146,8 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         agent.ai.JoinApproveManager.start()
         agent.spigot.manager.ProxyBridge.initialize(this, configManager.proxyBridgeEnabled())
         agent.spigot.manager.RemoteCommandBridge.initialize(this, configManager)
+        // 子服模式：把本服名注册到代理端，面板「子服务器」页据此列出本服并绑定专属群
+        agent.spigot.manager.RemoteCommandBridge.registerSelf(this)
         // 拉黑检测：玩家被封禁时通知代理端，把其 QQ 号踢出本服的群。
         runCatching { agent.spigot.manager.BanWatcher.start(this) }
         initializeInventoryRenderer()
@@ -354,6 +356,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
                             if (proxyChanged) {
                                 agent.spigot.manager.ProxyBridge.initialize(this, configManager.proxyBridgeEnabled())
                                 agent.spigot.manager.RemoteCommandBridge.initialize(this, configManager)
+                                agent.spigot.manager.RemoteCommandBridge.registerSelf(this)
                             }
                             GroupCommandConfigStore.configureDataDir(runtimeDataFolder)
                             agent.state.CommandMappingStore.refresh()

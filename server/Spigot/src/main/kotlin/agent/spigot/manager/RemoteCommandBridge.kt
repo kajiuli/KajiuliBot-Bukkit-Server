@@ -208,6 +208,34 @@ object RemoteCommandBridge {
         }
     }
 
+    /**
+     * 把自己的服名注册到代理端的子服注册表（`huhobot:servers` + `huhobot:server:<服名>`）。
+     *
+     * 子服模式里 QQ 只登录在代理端，子服自己的服名是「这个服在群里的身份」；
+     * 面板「子服务器」页靠它列出该服，再给它绑定专属的群 ID。
+     * 桥刚连上时可能还没就绪，所以延迟 + 重试几次。
+     */
+    fun registerSelf(plugin: HuHoBotSpigot, attempts: Int = 5) {
+        val name = runCatching { plugin.getServerName() }.getOrDefault("").trim()
+        if (name.isEmpty()) return
+        val thread = Thread({
+            repeat(attempts) { attempt ->
+                if (publishEvent("register", name)) {
+                    plugin.log_info("已向代理端注册子服身份：$name")
+                    return@Thread
+                }
+                try {
+                    Thread.sleep(2_000L + attempt * 1_000L)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+            }
+            plugin.log_warning("向代理端注册子服身份失败（$name）：跨服桥未就绪")
+        }, "Kajiuli-ServerRegister")
+        thread.isDaemon = true
+        thread.start()
+    }
+
     /** 向代理端的事件频道上报（`type|data`），当前用于封禁通知。 */
     fun publishEvent(type: String, data: String): Boolean {
         val current = pool ?: return false
